@@ -1,0 +1,7 @@
+flask>=3.0
+translators>=5.9
+fugashi>=1.5
+unidic-lite>=1.0
+python-dotenv>=1.0
+psycopg2-binary>=2.9
+openai>=1.0

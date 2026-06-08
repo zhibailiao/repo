@@ -1,0 +1,154 @@
+from flask import Flask, render_template, request, jsonify
+from dotenv import load_dotenv
+
+load_dotenv()      # 加载 .env 配置（必须在模块导入前）
+
+from translator import translate, detect_language, TranslationError
+from furigana import get_furigana_segments, to_ruby_html
+from grammar import check_grammar, GrammarCheckError
+DB_AVAILABLE = False
+try:
+    from db import init_db, save_vocab, list_vocab
+    if init_db():
+        DB_AVAILABLE = True
+except Exception:
+    pass
+
+app = Flask(__name__)
+
+if not DB_AVAILABLE:
+    def save_vocab(*args, **kwargs):
+        return None
+    def list_vocab(*args, **kwargs):
+        return []
+
+
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
+
+
+@app.route("/")
+def index():
+    return render_template("index.html", db_available=DB_AVAILABLE)
+
+
+@app.route("/translate", methods=["POST"])
+def translate_text():
+    try:
+        data = request.get_json(force=True)
+        text = (data.get("text") or "").strip()
+
+        if not text:
+            return jsonify({"success": False, "error": "请输入文本"}), 400
+
+        source_lang = detect_language(text)
+        if source_lang is None:
+            return jsonify({"success": False, "error": "不支持的语言"}), 400
+
+        if source_lang == "zh":
+            translated = translate(text, "zh-CN", "ja")
+            segments = get_furigana_segments(translated)
+            furigana_html = to_ruby_html(segments)
+            return jsonify({
+                "success": True,
+                "translation": translated,
+                "furigana_html": furigana_html,
+                "source_lang": "zh",
+                "target_lang": "ja",
+            })
+
+        if source_lang == "ja":
+            translated = translate(text, "ja", "zh-CN")
+            segments = get_furigana_segments(text)
+            furigana_html = to_ruby_html(segments)
+            return jsonify({
+                "success": True,
+                "translation": translated,
+                "furigana_html": furigana_html,
+                "source_lang": "ja",
+                "target_lang": "zh",
+            })
+
+        return jsonify({"success": False, "error": "不支持的语言"}), 400
+
+    except TranslationError:
+        return jsonify({"success": False, "error": "翻译服务异常，请稍后重试"}), 502
+    except Exception:
+        return jsonify({"success": False, "error": "翻译服务异常，请稍后重试"}), 502
+
+
+@app.route("/grammar-check", methods=["POST"])
+def grammar_check():
+    """检查日文文本的语法问题（使用 DeepSeek API）。"""
+    try:
+        data = request.get_json(force=True)
+        text = (data.get("text") or "").strip()
+
+        if not text:
+            return jsonify({"success": False, "error": "请输入文本"}), 400
+
+        from translator import detect_language
+        lang = detect_language(text)
+        if lang != "ja":
+            return jsonify({"success": False, "error": "语法检查仅支持日文文本"}), 400
+
+        result = check_grammar(text)
+        return jsonify({"success": True, **result})
+    except GrammarCheckError:
+        return jsonify({"success": False, "error": "语法检查服务异常，请稍后重试"}), 502
+    except Exception:
+        return jsonify({"success": False, "error": "语法检查服务异常，请稍后重试"}), 502
+
+
+@app.route("/api/vocab", methods=["POST"])
+def add_vocab():
+    """保存生词到数据库。"""
+    if not DB_AVAILABLE:
+        return jsonify({"success": False, "error": "数据库未配置"}), 503
+    try:
+        data = request.get_json(force=True)
+        source_lang = data.get("source_lang", "").strip()
+        target_lang = data.get("target_lang", "").strip()
+        source_text = data.get("source_text", "").strip()
+        translated_text = data.get("translated_text", "").strip()
+        furigana_html = data.get("furigana_html", "").strip() or None
+
+        if not source_text or not translated_text:
+            return jsonify({"success": False, "error": "缺少必要的字段"}), 400
+
+        vocab_id = save_vocab(
+            source_lang=source_lang,
+            target_lang=target_lang,
+            source_text=source_text,
+            translated_text=translated_text,
+            furigana_html=furigana_html,
+        )
+        return jsonify({"success": True, "id": vocab_id})
+    except Exception:
+        return jsonify({"success": False, "error": "保存失败，请检查数据库连接"}), 500
+
+
+@app.route("/api/vocab", methods=["GET"])
+def get_vocab():
+    """获取生词列表。"""
+    if not DB_AVAILABLE:
+        return jsonify({"success": True, "items": []})
+    try:
+        items = list_vocab()
+        return jsonify({"success": True, "items": items})
+    except Exception:
+        return jsonify({"success": False, "error": "查询失败，请检查数据库连接"}), 500
+
+
+@app.route("/vocab")
+def vocab_page():
+    """生词本页面。"""
+    return render_template("vocab.html", db_available=DB_AVAILABLE)
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

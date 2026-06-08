@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中文-日文互译工具</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🌸 中文-日文互译工具</h1>
+
+        <details class="usage-guide">
+            <summary>🌸 如何使用</summary>
+            <div class="usage-content">
+                <div class="usage-item">
+                    <span class="usage-icon">📝</span>
+                    <div>
+                        <strong>中日双向翻译</strong>
+                        <p>输入中文或日文，点击"翻译"按钮。系统自动识别语言方向。</p>
+                    </div>
+                </div>
+                <div class="usage-item">
+                    <span class="usage-icon">🎤</span>
+                    <div>
+                        <strong>语音输入</strong>
+                        <p>点击麦克风按钮"中/日"开始录音，说完再点一次停止，语音自动填入文本框。点击「▾」切换中/日文语音。</p>
+                    </div>
+                </div>
+                <div class="usage-item">
+                    <span class="usage-icon">🔊</span>
+                    <div>
+                        <strong>语音输出</strong>
+                        <p>翻译结果含日文时点击"语音输出"按钮，朗读日文内容。</p>
+                    </div>
+                </div>
+                <div class="usage-item">
+                    <span class="usage-icon">📖</span>
+                    <div>
+                        <strong>语法检查</strong>
+                        <p>翻译日文后出现"语法检查"按钮，检查日文原文语法问题。</p>
+                    </div>
+                </div>
+
+            </div>
+        </details>
+
+        <div class="input-wrapper">
+            <textarea id="input-text" placeholder="请输入中文或日文文本..."></textarea>
+            <button id="mic-btn" class="mic-btn" data-lang="zh-CN" title="语音输入 (中文)">中</button>
+            <span class="lang-toggle" title="切换语言">▾</span>
+        </div>
+
+        <button id="translate-btn">翻译</button>
+        <button id="grammar-btn" style="display:none">语法检查</button>
+
+        <div id="mic-error" class="mic-error" style="display:none"></div>
+
+        <div class="result-wrapper">
+            <div id="result" class="result-area"></div>
+            <button id="tts-btn">🔊 语音</button>
+        </div>
+        <div id="grammar-result" class="grammar-result" style="display:none"></div>
+
+        {% if db_available %}
+        <button id="save-vocab-btn" class="save-btn" style="display:none">保存</button>
+        <a href="/vocab" id="history-btn" class="history-btn">查看</a>
+        <div id="save-feedback" class="save-feedback"></div>
+        {% endif %}
+    </div>
+
+    <script>
+        let lastTranslationData = null;
+        let lastInputText = null;
+        const grammarBtn = document.getElementById('grammar-btn');
+        const grammarResult = document.getElementById('grammar-result');
+
+        // ── Voice input: feature detection ──
+        const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const micBtn = document.getElementById('mic-btn');
+        const langToggle = document.querySelector('.lang-toggle');
+        const micError = document.getElementById('mic-error');
+        let recognition = null;
+        let isRecording = false;
+        let finalTranscript = '';
+        const LANG_MAP = { 'zh-CN': '中', 'ja-JP': '日' };
+        const LANG_NAMES = { 'zh-CN': '中文', 'ja-JP': '日文' };
+
+        if (!SpeechRecognitionAPI) {
+            micBtn.style.display = 'none';
+            if (langToggle) langToggle.style.display = 'none';
+        }
+
+        async function translate() {
+            // Stop recording if active before translating
+            if (isRecording && recognition) {
+                recognition.stop();
+                await new Promise(r => setTimeout(r, 100));
+            }
+            const text = document.getElementById('input-text').value;
+            const resultDiv = document.getElementById('result');
+            const saveBtn = document.getElementById('save-vocab-btn');
+            const feedback = document.getElementById('save-feedback');
+
+            if (saveBtn) saveBtn.style.display = 'none';
+            if (feedback) {
+                feedback.className = 'save-feedback';
+                feedback.textContent = '';
+            }
+            grammarBtn.style.display = 'none';
+            grammarResult.style.display = 'none';
+            grammarResult.innerHTML = '';
+            lastTranslationData = null;
+
+            if (!text.trim()) {
+                resultDiv.innerHTML = '<p class="error">请输入要翻译的文本</p>';
+                return;
+            }
+
+            resultDiv.className = 'result-area loading';
+            resultDiv.innerHTML = '翻译中...';
+
+            try {
+                const response = await fetch('/translate', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({text: text})
+                });
+
+                if (!response.ok) {
+                    throw new Error('网络请求失败，请稍后重试');
+                }
+
+                const data = await response.json();
+
+                if (data.success) {
+                    resultDiv.className = 'result-area';
+                    const direction = data.source_lang === 'zh' ? '中文 → 日文' : '日文 → 中文';
+                    resultDiv.innerHTML = `
+                        <p class="detection">检测到：${direction}</p>
+                        <p class="translation">${data.translation}</p>
+                        <p class="furigana">${data.furigana_html}</p>
+                    `;
+                    lastTranslationData = {
+                        source_text: text.trim(),
+                        translated_text: data.translation,
+                        source_lang: data.source_lang,
+                        target_lang: data.target_lang,
+                        furigana_html: data.furigana_html
+                    };
+                    if (saveBtn) {
+                        saveBtn.style.display = 'inline-block';
+                        saveBtn.textContent = '保存';
+                        saveBtn.disabled = false;
+                    }
+                    lastInputText = text.trim();
+                    if (data.source_lang === 'ja') {
+                        grammarBtn.style.display = 'inline-block';
+                    } else {
+                        grammarBtn.style.display = 'none';
+                    }
+                    grammarResult.style.display = 'none';
+                    grammarResult.innerHTML = '';
+                    // TTS button: show when Japanese is involved
+                    const ttsBtn = document.getElementById('tts-btn');
+                    if (data.source_lang === 'ja' || data.target_lang === 'ja') {
+                        ttsBtn.style.display = 'block';
+                        ttsBtn.dataset.jaText = data.source_lang === 'ja' ? lastInputText : data.translation;
+                    } else {
+                        ttsBtn.style.display = 'none';
+                    }
+                } else {
+                    resultDiv.className = 'result-area';
+                    resultDiv.innerHTML = `<p class="error">${data.error}</p>`;
+                }
+            } catch (err) {
+                resultDiv.className = 'result-area';
+                resultDiv.innerHTML = `<p class="error">${err.message}</p>`;
+            }
+        }
+
+        async function saveVocab() {
+            const saveBtn = document.getElementById('save-vocab-btn');
+            const feedback = document.getElementById('save-feedback');
+
+            if (!lastTranslationData) return;
+
+            saveBtn.disabled = true;
+            saveBtn.textContent = '保存中...';
+            feedback.className = 'save-feedback';
+            feedback.textContent = '';
+
+            try {
+                const response = await fetch('/api/vocab', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(lastTranslationData)
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    feedback.className = 'save-feedback success';
+                    feedback.textContent = '✓ 已保存';
+                    saveBtn.textContent = '已保存';
+                } else {
+                    feedback.className = 'save-feedback error';
+                    feedback.textContent = data.error || '保存失败';
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = '保存';
+                }
+            } catch (err) {
+                feedback.className = 'save-feedback error';
+                feedback.textContent = '网络请求失败';
+                saveBtn.disabled = false;
+                saveBtn.textContent = '保存';
+            }
+        }
+
+        async function checkGrammar() {
+            const btn = document.getElementById('grammar-btn');
+            const resultDiv = document.getElementById('grammar-result');
+
+            if (!lastInputText) return;
+
+            btn.disabled = true;
+            btn.textContent = '检查中...';
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = '<p class="grammar-title">⏳ 正在分析语法...</p>';
+
+            try {
+                const response = await fetch('/grammar-check', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({text: lastInputText})
+                });
+
+                const data = await response.json();
+
+                if (!data.success) {
+                    resultDiv.innerHTML = `<p class="grammar-error">⚠ ${data.error}</p>`;
+                    return;
+                }
+
+                if (data.issues.length === 0) {
+                    resultDiv.innerHTML = '<p class="grammar-clean">✓ 未发现明显语法问题</p>';
+                    return;
+                }
+
+                let html = '<p class="grammar-title">⚠ 发现以下语法问题：</p>';
+                html += '<div class="grammar-issues">';
+                for (const issue of data.issues) {
+                    html += '<div class="grammar-issue">';
+                    html += `<p class="issue-type">${escapeHtml(issue.type)}</p>`;
+                    html += `<p class="issue-msg">${escapeHtml(issue.message)}</p>`;
+                    if (issue.suggestion) {
+                        html += `<p class="issue-suggestion">→ 建议：${escapeHtml(issue.suggestion)}</p>`;
+                    }
+                    html += '</div>';
+                }
+                html += '</div>';
+                resultDiv.innerHTML = html;
+
+            } catch (err) {
+                resultDiv.innerHTML = `<p class="grammar-error">⚠ 网络请求失败：${err.message}</p>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '语法检查';
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ── Voice input: functions ──
+        function toggleRecording() {
+            if (!SpeechRecognitionAPI) return;
+            
+            if (isRecording) {
+                if (recognition) recognition.stop();
+                return;
+            }
+            
+            finalTranscript = '';
+            recognition = new SpeechRecognitionAPI();
+            recognition.lang = micBtn.dataset.lang;
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            
+            recognition.onresult = function(event) {
+                let interimTranscript = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const result = event.results[i];
+                    if (result.isFinal) {
+                        finalTranscript += result[0].transcript;
+                    } else {
+                        interimTranscript += result[0].transcript;
+                    }
+                }
+                document.getElementById('input-text').value = finalTranscript + interimTranscript;
+            };
+            
+            recognition.onerror = function(event) {
+                const messages = {
+                    'not-allowed': '麦克风权限被拒绝，请在浏览器设置中允许麦克风访问',
+                    'no-speech': '未检测到语音，请靠近麦克风重试',
+                    'network': '网络错误，请检查网络连接后重试',
+                    'language-not-supported': '该语言暂不支持语音识别',
+                };
+                const msg = messages[event.error] || '语音识别错误，请重试';
+                showMicError(msg);
+                stopRecording();
+            };
+            
+            recognition.onend = function() {
+                if (finalTranscript) {
+                    document.getElementById('input-text').value = finalTranscript;
+                    lastInputText = finalTranscript;
+                    // Clear grammar results
+                    const grammarResult = document.getElementById('grammar-result');
+                    grammarResult.style.display = 'none';
+                    grammarResult.innerHTML = '';
+                    const grammarBtn = document.getElementById('grammar-btn');
+                    grammarBtn.style.display = 'none';
+                }
+                stopRecording();
+            };
+            
+            try {
+                recognition.start();
+                isRecording = true;
+                micBtn.classList.add('recording');
+                micBtn.disabled = false;
+            } catch (e) {
+                showMicError('无法启动语音识别，请重试');
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            micBtn.classList.remove('recording');
+            micBtn.disabled = false;
+        }
+
+        function showMicError(msg) {
+            micError.textContent = '⚠ ' + msg;
+            micError.style.display = 'block';
+            setTimeout(hideMicError, 3000);
+        }
+
+        function hideMicError() {
+            micError.style.display = 'none';
+            micError.textContent = '';
+        }
+
+        function toggleLang() {
+            if (isRecording) return;
+            const current = micBtn.dataset.lang;
+            const next = current === 'zh-CN' ? 'ja-JP' : 'zh-CN';
+            micBtn.dataset.lang = next;
+            micBtn.textContent = LANG_MAP[next];
+            micBtn.title = '语音输入 (' + LANG_NAMES[next] + ')';
+        }
+
+        // ── TTS Voice Output ──
+        function speakJapanese(text) {
+            if (!window.speechSynthesis || !text) return;
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ja-JP';
+            utterance.rate = 1.0;
+            const btn = document.getElementById('tts-btn');
+            btn.disabled = true;
+            utterance.onend = function() { btn.disabled = false; };
+            utterance.onerror = function() { btn.disabled = false; };
+            window.speechSynthesis.speak(utterance);
+        }
+
+        document.getElementById('translate-btn').addEventListener('click', translate);
+        var saveBtnEl = document.getElementById('save-vocab-btn');
+        if (saveBtnEl) saveBtnEl.addEventListener('click', saveVocab);
+        document.getElementById('grammar-btn').addEventListener('click', checkGrammar);
+        document.getElementById('tts-btn').addEventListener('click', function() {
+            speakJapanese(this.dataset.jaText);
+        });
+
+        // ── Voice input event listeners ──
+        micBtn.addEventListener('click', toggleRecording);
+        if (langToggle) {
+            langToggle.addEventListener('click', toggleLang);
+        }
+    </script>
+</body>
+</html>
