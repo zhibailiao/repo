@@ -316,7 +316,7 @@
                 }
                 
                 // Build WAV blob from recorded PCM data
-                const wavBlob = encodeWAV(leftChannel);
+                const wavBlob = encodeWAV(leftChannel, recordingSampleRate);
                 leftChannel = [];
                 
                 stopRecordingUI();
@@ -364,6 +364,7 @@
                 audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
                 
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                var recordingSampleRate = audioContext.sampleRate;
                 audioInput = audioContext.createMediaStreamSource(audioStream);
                 
                 // Create script processor for raw PCM capture
@@ -406,12 +407,14 @@
         }
 
         // ── Encode Float32Array samples to WAV format ──
-        function encodeWAV(channels) {
+        function encodeWAV(channels, inputSampleRate) {
+            // Calculate total samples
             var totalSamples = 0;
             for (var i = 0; i < channels.length; i++) {
                 totalSamples += channels[i].length;
             }
             
+            // Create merged Float32Array
             var merged = new Float32Array(totalSamples);
             var offset = 0;
             for (var i = 0; i < channels.length; i++) {
@@ -419,33 +422,60 @@
                 offset += channels[i].length;
             }
             
-            var sampleRate = 48000;
+            // Downsample to 16000Hz (Baidu ASR requirement)
+            var targetRate = 16000;
             
-            var dataLength = merged.length * 2;
+            // If input sample rate is different from target, downsample
+            var data = merged;
+            if (inputSampleRate !== targetRate) {
+                var ratio = inputSampleRate / targetRate;
+                var newLength = Math.round(data.length / ratio);
+                var newData = new Float32Array(newLength);
+                
+                // Linear interpolation downsampling
+                for (var i = 0; i < newLength; i++) {
+                    var srcIndex = i * ratio;
+                    var srcIndexFloor = Math.floor(srcIndex);
+                    var srcIndexCeil = Math.min(srcIndexFloor + 1, data.length - 1);
+                    var frac = srcIndex - srcIndexFloor;
+                    newData[i] = data[srcIndexFloor] * (1 - frac) + data[srcIndexCeil] * frac;
+                }
+                data = newData;
+            }
+            
+            var sampleRate = targetRate;
+            
+            // WAV header (44 bytes) + data
+            // 16-bit PCM, mono
+            var dataLength = data.length * 2; // 16-bit = 2 bytes per sample
             var buffer = new ArrayBuffer(44 + dataLength);
             var view = new DataView(buffer);
             
+            // RIFF header
             writeString(view, 0, 'RIFF');
             view.setUint32(4, 36 + dataLength, true);
             writeString(view, 8, 'WAVE');
             
+            // fmt chunk
             writeString(view, 12, 'fmt ');
-            view.setUint32(16, 16, true);
-            view.setUint16(20, 1, true);
-            view.setUint16(22, 1, true);
+            view.setUint32(16, 16, true); // chunk size
+            view.setUint16(20, 1, true);  // PCM format
+            view.setUint16(22, 1, true);  // mono
             view.setUint32(24, sampleRate, true);
-            view.setUint32(28, sampleRate * 2, true);
-            view.setUint16(32, 2, true);
-            view.setUint16(34, 16, true);
+            view.setUint32(28, sampleRate * 2, true); // byte rate
+            view.setUint16(32, 2, true);  // block align
+            view.setUint16(34, 16, true); // bits per sample
             
+            // data chunk
             writeString(view, 36, 'data');
             view.setUint32(40, dataLength, true);
             
+            // Write PCM samples (float32 → int16)
             var dataIndex = 44;
-            for (var i = 0; i < merged.length; i++) {
-                var sample = Math.max(-1, Math.min(1, merged[i]));
+            for (var i = 0; i < data.length; i++) {
+                var sample = Math.max(-1, Math.min(1, data[i]));
                 sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
-                view.setInt16(dataIndex, sample, true);
+                view.setInt16(dataIndex, Math.round(sample), true);
                 dataIndex += 2;
             }
             

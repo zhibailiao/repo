@@ -178,7 +178,7 @@ def speech_to_text():
         if lang == "ja-JP":
             dev_pid = 1637  # 日语
 
-        result = baidu_asr.asr(wav_data, "wav", 48000, {"dev_pid": dev_pid})
+        result = baidu_asr.asr(wav_data, "wav", 16000, {"dev_pid": dev_pid})
 
         if result.get("err_no") == 0:
             text = result["result"][0]
