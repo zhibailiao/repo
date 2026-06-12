@@ -364,8 +364,12 @@
                 audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
                 
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
                 var recordingSampleRate = audioContext.sampleRate;
                 audioInput = audioContext.createMediaStreamSource(audioStream);
+                mediaStreamSource = audioInput;  // alias so disconnect in stop code works
                 
                 // Create script processor for raw PCM capture
                 var bufferSize = 4096;
