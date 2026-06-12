@@ -78,26 +78,21 @@
         const grammarBtn = document.getElementById('grammar-btn');
         const grammarResult = document.getElementById('grammar-result');
 
-        // ── Voice input: feature detection ──
-        const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+        // ── Voice input: MediaRecorder (works in all browsers) ──
         const micBtn = document.getElementById('mic-btn');
         const langToggle = document.querySelector('.lang-toggle');
         const micError = document.getElementById('mic-error');
-        let recognition = null;
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let audioStream = null;
         let isRecording = false;
-        let finalTranscript = '';
         const LANG_MAP = { 'zh-CN': '中', 'ja-JP': '日' };
         const LANG_NAMES = { 'zh-CN': '中文', 'ja-JP': '日文' };
 
-        if (!SpeechRecognitionAPI) {
-            micBtn.style.display = 'none';
-            if (langToggle) langToggle.style.display = 'none';
-        }
-
         async function translate() {
             // Stop recording if active before translating
-            if (isRecording && recognition) {
-                recognition.stop();
+            if (isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
                 await new Promise(r => setTimeout(r, 100));
             }
             const text = document.getElementById('input-text').value;
@@ -278,99 +273,113 @@
             return div.innerHTML;
         }
 
-        // ── Voice input: functions ──
-        function toggleRecording() {
-            if (!SpeechRecognitionAPI) return;
-
+        // ── Voice input: functions (MediaRecorder + server-side ASR) ──
+        async function toggleRecording() {
             hideMicError();
 
             if (isRecording) {
-                if (recognition) {
-                    recognition._stopRequested = true;
-                    recognition.stop();
+                if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                    mediaRecorder.stop();
                 }
                 return;
             }
 
-            finalTranscript = '';
-            recognition = new SpeechRecognitionAPI();
-            recognition.lang = micBtn.dataset.lang;
-            recognition.continuous = true;
-            recognition.interimResults = true;
-            recognition._stopRequested = false;
-
-            console.log('[VoiceInput] Starting recognition...');
-            console.log('[VoiceInput] SpeechRecognitionAPI:', !!SpeechRecognitionAPI);
-            console.log('[VoiceInput] lang:', micBtn.dataset.lang);
-
-            recognition.onresult = function(event) {
-                let interimTranscript = '';
-                for (let i = event.resultIndex; i < event.results.length; i++) {
-                    const result = event.results[i];
-                    if (result.isFinal) {
-                        finalTranscript += result[0].transcript;
-                    } else {
-                        interimTranscript += result[0].transcript;
-                    }
-                }
-                document.getElementById('input-text').value = finalTranscript + interimTranscript;
-            };
-
-            recognition.onerror = function(event) {
-                console.error('[VoiceInput] Error:', event.error, event.message);
-                const messages = {
-                    'not-allowed': '麦克风权限被拒绝，请在浏览器设置中允许麦克风访问',
-                    'no-speech': '未检测到语音，请靠近麦克风重试',
-                    'network': '网络错误，请检查网络连接后重试',
-                    'language-not-supported': '该语言暂不支持语音识别',
-                };
-                const msg = messages[event.error] || '语音识别错误(' + event.error + ')，请重试';
-                showMicError(msg);
-                stopRecording();
-            };
-
-            recognition.onend = function() {
-                console.log('[VoiceInput] Recognition ended, isRecording:', isRecording, 'stopRequested:', this._stopRequested, 'finalTranscript:', !!finalTranscript);
-                if (isRecording && !this._stopRequested) {
-                    console.log('[VoiceInput] Recognition stopped unexpectedly, restarting...');
-                    try {
-                        this.start();
-                        return;
-                    } catch(e) {
-                        console.error('[VoiceInput] Restart failed:', e);
-                        showMicError('语音识别意外中断，请重试');
-                        stopRecording();
-                        return;
-                    }
-                }
-                if (finalTranscript) {
-                    document.getElementById('input-text').value = finalTranscript;
-                    lastInputText = finalTranscript;
-                    const grammarResult = document.getElementById('grammar-result');
-                    grammarResult.style.display = 'none';
-                    grammarResult.innerHTML = '';
-                    const grammarBtn = document.getElementById('grammar-btn');
-                    grammarBtn.style.display = 'none';
-                }
-                stopRecording();
-            };
+            audioChunks = [];
 
             try {
-                recognition.start();
+                audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+                const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                    ? 'audio/webm;codecs=opus'
+                    : MediaRecorder.isTypeSupported('audio/webm')
+                        ? 'audio/webm'
+                        : MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')
+                            ? 'audio/ogg;codecs=opus'
+                            : 'audio/webm';
+
+                mediaRecorder = new MediaRecorder(audioStream, { mimeType });
+
+                mediaRecorder.ondataavailable = function(event) {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async function() {
+                    const audioBlob = new Blob(audioChunks, { type: mimeType });
+
+                    if (audioStream) {
+                        audioStream.getTracks().forEach(track => track.stop());
+                        audioStream = null;
+                    }
+
+                    stopRecordingUI();
+
+                    if (audioBlob.size < 100) {
+                        showMicError('录音时间太短，请长一点再试');
+                        return;
+                    }
+
+                    const formData = new FormData();
+                    formData.append('audio', audioBlob, 'recording.webm');
+                    formData.append('lang', micBtn.dataset.lang);
+
+                    micBtn.textContent = '...';
+                    micBtn.disabled = true;
+
+                    try {
+                        const response = await fetch('/api/speech-to-text', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const data = await response.json();
+
+                        if (data.success) {
+                            document.getElementById('input-text').value = data.text;
+                            lastInputText = data.text;
+                            grammarResult.style.display = 'none';
+                            grammarResult.innerHTML = '';
+                            grammarBtn.style.display = 'none';
+                        } else {
+                            showMicError(data.error || '语音识别失败，请重试');
+                        }
+                    } catch (err) {
+                        showMicError('网络请求失败，请检查网络');
+                    } finally {
+                        micBtn.textContent = LANG_MAP[micBtn.dataset.lang] || '中';
+                        micBtn.disabled = false;
+                    }
+                };
+
+                mediaRecorder.onerror = function() {
+                    showMicError('录音出错，请重试');
+                    if (audioStream) {
+                        audioStream.getTracks().forEach(track => track.stop());
+                        audioStream = null;
+                    }
+                    stopRecordingUI();
+                };
+
+                mediaRecorder.start();
                 isRecording = true;
                 micBtn.classList.add('recording');
-                micBtn.disabled = false;
-                recognition._stopRequested = false;
-                console.log('[VoiceInput] Recognition started successfully');
-            } catch (e) {
-                console.error('[VoiceInput] Exception:', e);
-                showMicError('无法启动语音识别，请重试');
+                micBtn.textContent = '●';
+
+            } catch (err) {
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    showMicError('麦克风权限被拒绝，请在浏览器设置中允许麦克风访问');
+                } else if (err.name === 'NotFoundError') {
+                    showMicError('未检测到麦克风设备');
+                } else {
+                    showMicError('无法启动麦克风，请检查权限');
+                }
             }
         }
 
-        function stopRecording() {
+        function stopRecordingUI() {
             isRecording = false;
             micBtn.classList.remove('recording');
+            micBtn.textContent = LANG_MAP[micBtn.dataset.lang] || '中';
             micBtn.disabled = false;
         }
 
