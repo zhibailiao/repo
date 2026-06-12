@@ -540,53 +540,57 @@
         }
 
         // ── TTS Voice Output ──
-        var _ttsVoicesLoaded = false;
-        
-        // Pre-load voices for Chrome compatibility
-        if (window.speechSynthesis) {
-            // Chrome loads voices asynchronously
-            window.speechSynthesis.getVoices(); // trigger loading
-            window.speechSynthesis.onvoiceschanged = function() {
-                _ttsVoicesLoaded = true;
-            };
-            // Firefox loads them synchronously, so check immediately
-            if (window.speechSynthesis.getVoices().length > 0) {
-                _ttsVoicesLoaded = true;
-            }
-        }
-        
         function speakJapanese(text) {
-            if (!window.speechSynthesis || !text) return;
-            
-            // Find a Japanese voice
-            var voices = window.speechSynthesis.getVoices();
-            var jaVoice = null;
-            for (var i = 0; i < voices.length; i++) {
-                if (voices[i].lang === 'ja-JP' || voices[i].lang === 'ja') {
-                    jaVoice = voices[i];
-                    break;
-                }
-            }
-            
-            window.speechSynthesis.cancel();
-            
-            var utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = 'ja-JP';
-            utterance.rate = 1.0;
-            if (jaVoice) {
-                utterance.voice = jaVoice;
-            }
-            
+            if (!text) return;
+
             var btn = document.getElementById('tts-btn');
             btn.disabled = true;
-            utterance.onend = function() { btn.disabled = false; };
-            utterance.onerror = function(e) {
-                console.error('[TTS] Error:', e.error || e.message || 'unknown');
+            btn.textContent = '🔊 播放中...';
+
+            // Use server-side TTS for reliable cross-browser support
+            fetch('/api/tts', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({text: text, lang: 'ja-JP'})
+            })
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error('TTS 请求失败');
+                }
+                return response.blob();
+            })
+            .then(function(audioBlob) {
+                var audioUrl = URL.createObjectURL(audioBlob);
+                var audio = new Audio(audioUrl);
+                audio.onended = function() {
+                    URL.revokeObjectURL(audioUrl);
+                    btn.disabled = false;
+                    btn.textContent = '🔊 语音';
+                };
+                audio.onerror = function(e) {
+                    console.error('[TTS] Playback error:', e);
+                    URL.revokeObjectURL(audioUrl);
+                    btn.disabled = false;
+                    btn.textContent = '🔊 语音';
+                };
+                audio.play().catch(function(err) {
+                    console.error('[TTS] Play error:', err);
+                    btn.disabled = false;
+                    btn.textContent = '🔊 语音';
+                });
+            })
+            .catch(function(err) {
+                console.error('[TTS] Fetch error:', err);
                 btn.disabled = false;
-            };
-            
-            // Chrome workaround: call speak with slight delay if voices just loaded
-            window.speechSynthesis.speak(utterance);
+                btn.textContent = '🔊 语音';
+                // Show error
+                var micError = document.getElementById('mic-error');
+                var micErrorText = document.getElementById('mic-error-text');
+                if (micError && micErrorText) {
+                    micErrorText.textContent = '⚠ 语音播放失败，请重试';
+                    micError.style.display = 'block';
+                }
+            });
         }
 
         document.getElementById('translate-btn').addEventListener('click', translate);

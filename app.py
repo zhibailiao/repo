@@ -1,4 +1,6 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, Response
+import asyncio
+import edge_tts
 from dotenv import load_dotenv
 from aip import AipSpeech
 from vosk_asr import recognize as vosk_recognize
@@ -191,6 +193,40 @@ def speech_to_text():
 
     except Exception as e:
         return jsonify({"success": False, "error": f"语音识别服务异常: {str(e)}"}), 500
+
+
+@app.route("/api/tts", methods=["POST"])
+def text_to_speech():
+    """服务端 TTS：用 edge-tts 朗读日语文本（返回 MP3 音频）。"""
+    try:
+        data = request.get_json()
+        if not data or "text" not in data:
+            return jsonify({"success": False, "error": "缺少 text 参数"}), 400
+
+        text = data["text"]
+        lang = data.get("lang", "ja-JP")
+
+        if not text.strip():
+            return jsonify({"success": False, "error": "文本为空"}), 400
+
+        async def _synthesize():
+            communicate = edge_tts.Communicate(text, voice="ja-JP-NanamiNeural")
+            audio_data = b""
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_data += chunk["data"]
+            return audio_data
+
+        audio_bytes = asyncio.run(_synthesize())
+
+        if not audio_bytes:
+            return jsonify({"success": False, "error": "TTS 生成失败"}), 500
+
+        return Response(audio_bytes, mimetype="audio/mpeg")
+
+    except Exception as e:
+        app.logger.error(f"TTS error: {e}")
+        return jsonify({"success": False, "error": f"TTS 服务异常: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
