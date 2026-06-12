@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 from aip import AipSpeech
+from vosk_asr import recognize as vosk_recognize
 
 load_dotenv()      # 加载 .env 配置（必须在模块导入前）
 
@@ -172,20 +173,21 @@ def speech_to_text():
 
         if len(wav_data) < 100:
             return jsonify({"success": False, "error": "录音为空，请重试"}), 400
-
-        # Baidu ASR parameters
-        dev_pid = 1537   # 中文普通话
         if lang == "ja-JP":
-            dev_pid = 1637  # 日语
-
-        result = baidu_asr.asr(wav_data, "wav", 16000, {"dev_pid": dev_pid})
-
-        if result.get("err_no") == 0:
-            text = result["result"][0]
-            return jsonify({"success": True, "text": text})
+            # Use Vosk offline ASR for Japanese (Baidu doesn't support Japanese)
+            vosk_result = vosk_recognize(wav_data, lang)
+            return jsonify(vosk_result)
         else:
-            err_msg = result.get("err_msg", "未知错误")
-            return jsonify({"success": False, "error": f"语音识别失败: {err_msg}"}), 500
+            # Use Baidu ASR for Chinese
+            dev_pid = 1537
+            result = baidu_asr.asr(wav_data, "wav", 16000, {"dev_pid": dev_pid})
+            
+            if result.get("err_no") == 0:
+                text = result["result"][0]
+                return jsonify({"success": True, "text": text})
+            else:
+                err_msg = result.get("err_msg", "未知错误")
+                return jsonify({"success": False, "error": f"语音识别失败: {err_msg}"}), 500
 
     except Exception as e:
         return jsonify({"success": False, "error": f"语音识别服务异常: {str(e)}"}), 500

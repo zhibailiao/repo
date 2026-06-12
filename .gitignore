@@ -23,3 +23,9 @@ Thumbs.db
 *.egg-info/
 dist/
 build/
+
+# Vosk offline ASR model (downloaded separately per server)
+vosk-model/
+
+# Stray artifacts
+master.tar.gz

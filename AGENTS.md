@@ -28,6 +28,7 @@ python app.py                    # http://localhost:5000  (debug=True)
 | `db.py` | PostgreSQL 连接、表初始化、生词 CRUD | `init_db`, `save_vocab`, `list_vocab` |
 | `templates/*.html` | Jinja2 模板（`index.html` / `vocab.html`） | — |
 | `static/style.css` | 全局样式 | — |
+| `miniprogram/` | 微信小程序前端（WXML+WXSS+JS） | `pages/index/`, `pages/vocab/`, `utils/api.js` |
 
 ## HTTP API
 
@@ -51,6 +52,34 @@ python app.py                    # http://localhost:5000  (debug=True)
 - **语言检测**：`detect_language()` 是 Unicode 区块规则（平/片假名 → ja，CJK → zh），不是按字符计数统计。混入假名的中日混合文本会判为 ja。
 - **DB 表名**：通过 `PG_TABLE_NAME` 环境变量（默认 `cn_jp_words`）。`init_db()` 是幂等的。
 - **`.env` 包含明文密码**（`DB_PASSWORD=1438547`）—— 仅本地使用，不要提交到公共仓库。
+
+## 微信小程序
+
+微信小程序代码在 `miniprogram/` 目录下，使用 WXML+WXSS+JS 开发。
+
+### 目录结构
+```
+miniprogram/
+├── project.config.json      # 项目配置（appid 为占位符 wx0000000000000000）
+├── app.js                   # 入口，baseUrl = http://localhost:5000
+├── app.json                 # 全局配置（无 tabBar）
+├── app.wxss                 # 全局样式
+├── utils/
+│   └── api.js               # API 封装（translate / saveVocab / getVocabList）
+└── pages/
+    ├── index/               # 翻译页（输入 + 翻译 + 加入生词本）
+    │   └── (index.wxml/wxss/js/json)
+    └── vocab/               # 生词本页（列表 + 空状态）
+        └── (vocab.wxml/wxss/js/json)
+```
+
+### 开发须知
+- **后端通信**：通过 `utils/api.js` 中的 `wx.request` 调用 Flask API，使用 Promise 封装
+- **开发环境**：微信开发者工具中勾选「不校验合法域名、web-view、TLS 版本及 HTTPS 证书」
+- **baseUrl**：在 `app.js` 的 `globalData.baseUrl` 中配置，默认 `http://localhost:5000`
+- **发布前**：将 `project.config.json` 中的 `appid` 替换为真实小程序的 appid，`baseUrl` 替换为 HTTPS 域名
+- **页面跳转**：使用 `wx.navigateTo`，没有 tabBar（避免需要 icon 图片）
+- **生词本刷新**：`pages/vocab/vocab.js` 的 `onShow()` 中自动刷新数据
 
 ## 约束 / 不要做
 
