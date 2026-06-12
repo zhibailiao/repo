@@ -54,7 +54,10 @@
         <button id="translate-btn">翻译</button>
         <button id="grammar-btn" style="display:none">语法检查</button>
 
-        <div id="mic-error" class="mic-error" style="display:none"></div>
+        <div id="mic-error" class="mic-error" style="display:none">
+            <span id="mic-error-text"></span>
+            <button id="mic-error-dismiss" style="margin-left:8px;background:none;border:none;cursor:pointer;color:inherit;font-weight:bold">✕</button>
+        </div>
 
         <div class="result-wrapper">
             <div id="result" class="result-area"></div>
@@ -278,18 +281,28 @@
         // ── Voice input: functions ──
         function toggleRecording() {
             if (!SpeechRecognitionAPI) return;
-            
+
+            hideMicError();
+
             if (isRecording) {
-                if (recognition) recognition.stop();
+                if (recognition) {
+                    recognition._stopRequested = true;
+                    recognition.stop();
+                }
                 return;
             }
-            
+
             finalTranscript = '';
             recognition = new SpeechRecognitionAPI();
             recognition.lang = micBtn.dataset.lang;
             recognition.continuous = true;
             recognition.interimResults = true;
-            
+            recognition._stopRequested = false;
+
+            console.log('[VoiceInput] Starting recognition...');
+            console.log('[VoiceInput] SpeechRecognitionAPI:', !!SpeechRecognitionAPI);
+            console.log('[VoiceInput] lang:', micBtn.dataset.lang);
+
             recognition.onresult = function(event) {
                 let interimTranscript = '';
                 for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -302,24 +315,37 @@
                 }
                 document.getElementById('input-text').value = finalTranscript + interimTranscript;
             };
-            
+
             recognition.onerror = function(event) {
+                console.error('[VoiceInput] Error:', event.error, event.message);
                 const messages = {
                     'not-allowed': '麦克风权限被拒绝，请在浏览器设置中允许麦克风访问',
                     'no-speech': '未检测到语音，请靠近麦克风重试',
                     'network': '网络错误，请检查网络连接后重试',
                     'language-not-supported': '该语言暂不支持语音识别',
                 };
-                const msg = messages[event.error] || '语音识别错误，请重试';
+                const msg = messages[event.error] || '语音识别错误(' + event.error + ')，请重试';
                 showMicError(msg);
                 stopRecording();
             };
-            
+
             recognition.onend = function() {
+                console.log('[VoiceInput] Recognition ended, isRecording:', isRecording, 'stopRequested:', this._stopRequested, 'finalTranscript:', !!finalTranscript);
+                if (isRecording && !this._stopRequested) {
+                    console.log('[VoiceInput] Recognition stopped unexpectedly, restarting...');
+                    try {
+                        this.start();
+                        return;
+                    } catch(e) {
+                        console.error('[VoiceInput] Restart failed:', e);
+                        showMicError('语音识别意外中断，请重试');
+                        stopRecording();
+                        return;
+                    }
+                }
                 if (finalTranscript) {
                     document.getElementById('input-text').value = finalTranscript;
                     lastInputText = finalTranscript;
-                    // Clear grammar results
                     const grammarResult = document.getElementById('grammar-result');
                     grammarResult.style.display = 'none';
                     grammarResult.innerHTML = '';
@@ -328,13 +354,16 @@
                 }
                 stopRecording();
             };
-            
+
             try {
                 recognition.start();
                 isRecording = true;
                 micBtn.classList.add('recording');
                 micBtn.disabled = false;
+                recognition._stopRequested = false;
+                console.log('[VoiceInput] Recognition started successfully');
             } catch (e) {
+                console.error('[VoiceInput] Exception:', e);
                 showMicError('无法启动语音识别，请重试');
             }
         }
@@ -346,14 +375,14 @@
         }
 
         function showMicError(msg) {
-            micError.textContent = '⚠ ' + msg;
+            console.error('[VoiceInput] Error:', msg);
+            document.getElementById('mic-error-text').textContent = '⚠ ' + msg;
             micError.style.display = 'block';
-            setTimeout(hideMicError, 3000);
         }
 
         function hideMicError() {
             micError.style.display = 'none';
-            micError.textContent = '';
+            document.getElementById('mic-error-text').textContent = '';
         }
 
         function toggleLang() {
@@ -391,6 +420,10 @@
         micBtn.addEventListener('click', toggleRecording);
         if (langToggle) {
             langToggle.addEventListener('click', toggleLang);
+        }
+        var micDismissBtn = document.getElementById('mic-error-dismiss');
+        if (micDismissBtn) {
+            micDismissBtn.addEventListener('click', hideMicError);
         }
     </script>
 </body>
