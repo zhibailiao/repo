@@ -82,36 +82,27 @@
         const micBtn = document.getElementById('mic-btn');
         const langToggle = document.querySelector('.lang-toggle');
         const micError = document.getElementById('mic-error');
-        let audioContext = null;
-        let mediaStreamSource = null;
-        let scriptProcessor = null;
         let audioStream = null;
-        let audioInput = null;
         let isRecording = false;
-        let leftChannel = [];
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let recordStartedAt = 0;
         const LANG_MAP = { 'zh-CN': '中', 'ja-JP': '日' };
         const LANG_NAMES = { 'zh-CN': '中文', 'ja-JP': '日文' };
 
         async function translate() {
             // Stop recording if active before translating
             if (isRecording) {
-                if (scriptProcessor) {
-                    scriptProcessor.disconnect();
-                    scriptProcessor = null;
-                }
-                if (mediaStreamSource) {
-                    mediaStreamSource.disconnect();
-                    mediaStreamSource = null;
-                }
-                if (audioContext) {
-                    await audioContext.close();
-                    audioContext = null;
+                if (mediaRecorder && mediaRecorder.state === 'recording') {
+                    mediaRecorder.onstop = null;
+                    mediaRecorder.stop();
                 }
                 if (audioStream) {
                     audioStream.getTracks().forEach(track => track.stop());
                     audioStream = null;
                 }
-                leftChannel = [];
+                mediaRecorder = null;
+                isRecording = false;
                 stopRecordingUI();
             }
             const text = document.getElementById('input-text').value;
@@ -297,64 +288,17 @@
             hideMicError();
             
             if (isRecording) {
-                // Stop recording
-                if (scriptProcessor) {
-                    scriptProcessor.disconnect();
-                    scriptProcessor = null;
-                }
-                if (mediaStreamSource) {
-                    mediaStreamSource.disconnect();
-                    mediaStreamSource = null;
-                }
-                if (audioContext) {
-                    await audioContext.close();
-                    audioContext = null;
-                }
-                if (audioStream) {
-                    audioStream.getTracks().forEach(track => track.stop());
-                    audioStream = null;
-                }
-                
-                // Build WAV blob from recorded PCM data
-                const wavBlob = encodeWAV(leftChannel, recordingSampleRate);
-                leftChannel = [];
-                
+                // Stop recording — the onstop handler does the upload
                 stopRecordingUI();
-                
-                if (wavBlob.size < 100) {
-                    showMicError('录音时间太短，请长一点再试');
-                    return;
-                }
-                
-                // Upload to server for ASR
-                const formData = new FormData();
-                formData.append('audio', wavBlob, 'recording.wav');
-                formData.append('lang', micBtn.dataset.lang);
-                
-                micBtn.textContent = '...';
-                micBtn.disabled = true;
-                
-                try {
-                    const response = await fetch('/api/speech-to-text', {
-                        method: 'POST',
-                        body: formData
-                    });
-                    const data = await response.json();
-                    
-                    if (data.success) {
-                        document.getElementById('input-text').value = data.text;
-                        lastInputText = data.text;
-                        grammarResult.style.display = 'none';
-                        grammarResult.innerHTML = '';
-                        grammarBtn.style.display = 'none';
-                    } else {
-                        showMicError(data.error || '语音识别失败，请重试');
+                if (mediaRecorder && mediaRecorder.state === 'recording') {
+                    mediaRecorder.stop();
+                } else {
+                    // Cleanup if recorder isn't running
+                    if (audioStream) {
+                        audioStream.getTracks().forEach(track => track.stop());
+                        audioStream = null;
                     }
-                } catch (err) {
-                    showMicError('网络请求失败，请检查网络');
-                } finally {
-                    micBtn.textContent = LANG_MAP[micBtn.dataset.lang] || '中';
-                    micBtn.disabled = false;
+                    mediaRecorder = null;
                 }
                 return;
             }
@@ -362,32 +306,106 @@
             // Start recording
             try {
                 audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioChunks = [];
                 
-                audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                if (audioContext.state === 'suspended') {
-                    await audioContext.resume();
+                // Determine best supported mime type
+                var mimeType = '';
+                if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+                    mimeType = 'audio/webm;codecs=opus';
+                } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+                    mimeType = 'audio/webm';
                 }
-                var recordingSampleRate = audioContext.sampleRate;
-                audioInput = audioContext.createMediaStreamSource(audioStream);
-                mediaStreamSource = audioInput;  // alias so disconnect in stop code works
                 
-                // Create script processor for raw PCM capture
-                var bufferSize = 4096;
-                scriptProcessor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+                var options = mimeType ? { mimeType: mimeType } : {};
+                mediaRecorder = new MediaRecorder(audioStream, options);
                 
-                leftChannel = [];
-                
-                scriptProcessor.onaudioprocess = function(event) {
-                    if (!isRecording) return;
-                    var inputBuffer = event.inputBuffer;
-                    var channelData = inputBuffer.getChannelData(0);
-                    var samples = new Float32Array(channelData);
-                    leftChannel.push(samples);
+                mediaRecorder.ondataavailable = function(e) {
+                    if (e.data.size > 0) {
+                        audioChunks.push(e.data);
+                    }
                 };
                 
-                audioInput.connect(scriptProcessor);
-                scriptProcessor.connect(audioContext.destination);
+                mediaRecorder.onstop = async function() {
+                    // Guard: if user already started a new recording, ignore this stop
+                    if (!mediaRecorder) {
+                        cleanupAudioStream();
+                        return;
+                    }
+                    
+                    var duration = Date.now() - recordStartedAt;
+                    
+                    if (duration < 500) {
+                        showMicError('录音时间太短，请长一点再试');
+                        cleanupAudioStream();
+                        return;
+                    }
+                    
+                    if (audioChunks.length === 0) {
+                        showMicError('未录制到音频数据，请重试');
+                        cleanupAudioStream();
+                        return;
+                    }
+                    
+                    var blobType = mimeType || 'audio/webm';
+                    var blob = new Blob(audioChunks, { type: blobType });
+                    audioChunks = [];
+                    
+                    try {
+                        // Decode recorded audio to raw PCM
+                        var arrayBuffer = await blob.arrayBuffer();
+                        var decodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+                        var audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
+                        await decodeCtx.close();
+                        
+                        // Get mono PCM data
+                        var pcmData = audioBuffer.getChannelData(0);
+                        var sampleRate = audioBuffer.sampleRate;
+                        
+                        // Encode to WAV (downsamples to 16kHz internally)
+                        var wavBlob = encodeWAV([pcmData], sampleRate);
+                        
+                        cleanupAudioStream();
+                        
+                        if (wavBlob.size < 100) {
+                            showMicError('录音时间太短，请长一点再试');
+                            return;
+                        }
+                        
+                        // Upload to server for ASR
+                        var formData = new FormData();
+                        formData.append('audio', wavBlob, 'recording.wav');
+                        formData.append('lang', micBtn.dataset.lang);
+                        
+                        micBtn.textContent = '...';
+                        micBtn.disabled = true;
+                        
+                        var response = await fetch('/api/speech-to-text', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        var data = await response.json();
+                        
+                        if (data.success) {
+                            document.getElementById('input-text').value = data.text;
+                            lastInputText = data.text;
+                            grammarResult.style.display = 'none';
+                            grammarResult.innerHTML = '';
+                            grammarBtn.style.display = 'none';
+                        } else {
+                            showMicError(data.error || '语音识别失败，请重试');
+                        }
+                    } catch (err) {
+                        console.error('[VoiceInput] Error:', err);
+                        showMicError('音频处理失败，请重试');
+                        cleanupAudioStream();
+                    } finally {
+                        micBtn.textContent = LANG_MAP[micBtn.dataset.lang] || '中';
+                        micBtn.disabled = false;
+                    }
+                };
                 
+                recordStartedAt = Date.now();
+                mediaRecorder.start();
                 isRecording = true;
                 micBtn.classList.add('recording');
                 micBtn.textContent = '●';
@@ -400,7 +418,16 @@
                 } else {
                     showMicError('无法启动麦克风，请检查权限');
                 }
+                cleanupAudioStream();
             }
+        }
+        
+        function cleanupAudioStream() {
+            if (audioStream) {
+                audioStream.getTracks().forEach(function(track) { track.stop(); });
+                audioStream = null;
+            }
+            mediaRecorder = null;
         }
 
         function stopRecordingUI() {
