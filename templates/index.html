@@ -540,16 +540,52 @@
         }
 
         // ── TTS Voice Output ──
+        var _ttsVoicesLoaded = false;
+        
+        // Pre-load voices for Chrome compatibility
+        if (window.speechSynthesis) {
+            // Chrome loads voices asynchronously
+            window.speechSynthesis.getVoices(); // trigger loading
+            window.speechSynthesis.onvoiceschanged = function() {
+                _ttsVoicesLoaded = true;
+            };
+            // Firefox loads them synchronously, so check immediately
+            if (window.speechSynthesis.getVoices().length > 0) {
+                _ttsVoicesLoaded = true;
+            }
+        }
+        
         function speakJapanese(text) {
             if (!window.speechSynthesis || !text) return;
+            
+            // Find a Japanese voice
+            var voices = window.speechSynthesis.getVoices();
+            var jaVoice = null;
+            for (var i = 0; i < voices.length; i++) {
+                if (voices[i].lang === 'ja-JP' || voices[i].lang === 'ja') {
+                    jaVoice = voices[i];
+                    break;
+                }
+            }
+            
             window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(text);
+            
+            var utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = 'ja-JP';
             utterance.rate = 1.0;
-            const btn = document.getElementById('tts-btn');
+            if (jaVoice) {
+                utterance.voice = jaVoice;
+            }
+            
+            var btn = document.getElementById('tts-btn');
             btn.disabled = true;
             utterance.onend = function() { btn.disabled = false; };
-            utterance.onerror = function() { btn.disabled = false; };
+            utterance.onerror = function(e) {
+                console.error('[TTS] Error:', e.error || e.message || 'unknown');
+                btn.disabled = false;
+            };
+            
+            // Chrome workaround: call speak with slight delay if voices just loaded
             window.speechSynthesis.speak(utterance);
         }
 
