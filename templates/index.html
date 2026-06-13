@@ -128,13 +128,44 @@
                 if (data.success) {
                     resultDiv.className = 'result-area';
                     const direction = data.source_lang === 'zh' ? '中文 → 日文' : '日文 → 中文';
-                    resultDiv.innerHTML = `
-                        <p class="detection">检测到：${direction}</p>
-                        <p class="translation">${data.translation}</p>
-                        <p class="furigana">${data.furigana_html}</p>
-                    `;
+                    const originalText = text.trim();
+                    const correctedText = data.corrected_text || '';
+                    const grammarIssues = data.grammar_issues || [];
+                    const hasCorrection = correctedText && correctedText !== originalText;
+
+                    let html = `<p class="detection">检测到：${direction}</p>`;
+
+                    // Show corrected Japanese text if different from input
+                    if (hasCorrection) {
+                        html += `<div class="corrected-section">
+                            <p class="corrected-label">� 原文已校正：</p>
+                            <p class="corrected-original"><s>${escapeHtml(originalText)}</s></p>
+                            <p class="corrected-text">→ ${escapeHtml(correctedText)}</p>
+                        </div>`;
+                    }
+
+                    // Show grammar issues if any
+                    if (grammarIssues.length > 0) {
+                        html += '<div class="grammar-issues-section">';
+                        html += '<p class="grammar-title">⚠ 语法问题：</p>';
+                        for (const issue of grammarIssues) {
+                            html += '<div class="grammar-issue-item">';
+                            html += `<p class="issue-type">${escapeHtml(issue.type)}</p>`;
+                            html += `<p class="issue-msg">${escapeHtml(issue.message)}</p>`;
+                            if (issue.suggestion) {
+                                html += `<p class="issue-suggestion">→ ${escapeHtml(issue.suggestion)}</p>`;
+                            }
+                            html += '</div>';
+                        }
+                        html += '</div>';
+                    }
+
+                    html += `<p class="translation">${data.translation}</p>
+                        <p class="furigana">${data.furigana_html}</p>`;
+                    resultDiv.innerHTML = html;
+
                     lastTranslationData = {
-                        source_text: text.trim(),
+                        source_text: hasCorrection ? correctedText : originalText,
                         translated_text: data.translation,
                         source_lang: data.source_lang,
                         target_lang: data.target_lang,
@@ -145,7 +176,7 @@
                         saveBtn.textContent = '保存';
                         saveBtn.disabled = false;
                     }
-                    lastInputText = text.trim();
+                    lastInputText = hasCorrection ? correctedText : originalText;
                     // TTS button: show when Japanese is involved
                     const ttsBtn = document.getElementById('tts-btn');
                     if (data.source_lang === 'ja' || data.target_lang === 'ja') {

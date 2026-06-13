@@ -465,3 +465,58 @@ ruby rt {
     }
 
 }
+
+/* ── Grammar correction result styles ── */
+.corrected-section {
+    background: #fef9e7;
+    border-left: 3px solid #f1c40f;
+    padding: 10px 14px;
+    margin: 12px 0;
+    border-radius: 4px;
+}
+.corrected-label {
+    font-weight: bold;
+    margin-bottom: 6px;
+    color: #7d6608;
+}
+.corrected-original s {
+    color: #999;
+}
+.corrected-text {
+    color: #27ae60;
+    margin: 4px 0;
+    font-weight: 500;
+}
+.grammar-issues-section {
+    background: #fff5f5;
+    border-left: 3px solid #e74c3c;
+    padding: 10px 14px;
+    margin: 12px 0;
+    border-radius: 4px;
+}
+.grammar-title {
+    font-weight: bold;
+    margin-bottom: 8px;
+    color: #922b21;
+}
+.grammar-issue-item {
+    border-bottom: 1px solid #fce4e4;
+    padding: 6px 0;
+}
+.grammar-issue-item:last-child {
+    border-bottom: none;
+}
+.issue-type {
+    font-weight: bold;
+    color: #c0392b;
+    font-size: 0.9em;
+}
+.issue-msg {
+    color: #333;
+    margin: 2px 0;
+}
+.issue-suggestion {
+    color: #27ae60;
+    margin: 2px 0;
+    font-size: 0.9em;
+}

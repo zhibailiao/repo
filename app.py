@@ -91,6 +91,7 @@ def translate_text():
                 "furigana_html": furigana_html,
                 "source_lang": "ja",
                 "target_lang": "zh",
+                "corrected_text": corrected,
                 "grammar_issues": grammar_issues,
             })
 
