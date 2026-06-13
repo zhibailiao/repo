@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "active_work_id": null,
+  "works": {
+    "merge-grammar-into-translate-eeafe935": {
+      "work_id": "merge-grammar-into-translate-eeafe935",
+      "active_plan": "/home/zhiba/01-AI/jp/.omo/plans/merge-grammar-into-translate.md",
+      "plan_name": "merge-grammar-into-translate",
+      "status": "completed",
+      "started_at": "2026-06-13T09:35:40.167Z",
+      "updated_at": "2026-06-13T09:41:00.000Z",
+      "completed_at": "2026-06-13T09:41:00.000Z",
+      "session_ids": ["opencode:ses_1726c7c4affe6b7rqqZ7aCIPCz"],
+      "session_origins": {
+        "opencode:ses_1726c7c4affe6b7rqqZ7aCIPCz": "direct"
+      },
+      "agent": "atlas",
+      "task_sessions": {}
+    }
+  },
+  "active_plan": "/home/zhiba/01-AI/jp/.omo/plans/merge-grammar-into-translate.md",
+  "started_at": "2026-06-13T09:35:40.167Z",
+  "status": "completed",
+  "updated_at": "2026-06-13T09:41:00.000Z",
+  "completed_at": "2026-06-13T09:41:00.000Z",
+  "session_ids": ["opencode:ses_1726c7c4affe6b7rqqZ7aCIPCz"],
+  "session_origins": {
+    "opencode:ses_1726c7c4affe6b7rqqZ7aCIPCz": "direct"
+  },
+  "plan_name": "merge-grammar-into-translate",
+  "task_sessions": {},
+  "agent": "atlas"
+}

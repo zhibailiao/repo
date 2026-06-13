@@ -345,90 +345,6 @@ ruby rt {
     white-space: nowrap;
 }
 
-/* ── Grammar check button ── */
-#grammar-btn {
-    display: inline-block;
-    margin-top: 12px;
-    margin-left: 8px;
-    padding: 10px 32px;
-    background: #b8a9d4;
-    color: #fff;
-    border: none;
-    border-radius: 25px;
-    font-size: 1em;
-    cursor: pointer;
-    font-family: inherit;
-    transition: background 0.2s, transform 0.2s;
-}
-
-#grammar-btn:hover:not(:disabled) {
-    background: #a695c9;
-    transform: translateY(-1px);
-}
-
-#grammar-btn:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
-
-/* ── Grammar result area ── */
-.grammar-result {
-    margin-top: 16px;
-    padding: 16px;
-    border-radius: 12px;
-    border: 1px solid #f0dce6;
-    background: #fcf4f8;
-    min-height: 40px;
-}
-
-.grammar-result .grammar-title {
-    font-weight: bold;
-    color: #f27a9e;
-    margin: 0 0 10px 0;
-}
-
-/* ── Grammar issue items ── */
-.grammar-issue {
-    padding: 8px 0;
-    border-bottom: 1px solid #f0dce6;
-}
-
-.grammar-issue:last-child {
-    border-bottom: none;
-}
-
-.grammar-issue .issue-type {
-    font-weight: bold;
-    color: #f27a9e;
-    margin: 0 0 4px 0;
-    font-size: 0.9em;
-}
-
-.grammar-issue .issue-msg {
-    color: #5a4a52;
-    margin: 0 0 4px 0;
-    line-height: 1.5;
-}
-
-.grammar-issue .issue-suggestion {
-    color: #7ac7a0;
-    margin: 0;
-    font-size: 0.9em;
-}
-
-/* ── Clean result ── */
-.grammar-clean {
-    color: #7ac7a0;
-    font-weight: bold;
-    margin: 0;
-}
-
-/* ── Error state ── */
-.grammar-error {
-    color: #c0392b;
-    margin: 0;
-}
-
 /* ── Mic error message ── */
 .mic-error {
     margin-top: 8px;
@@ -548,10 +464,4 @@ ruby rt {
         max-width: 120px;
     }
 
-    /* ── Grammar button responsive ── */
-    #grammar-btn {
-        width: 100%;
-        text-align: center;
-        margin-left: 0;
-    }
 }

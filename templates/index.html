@@ -34,14 +34,6 @@
                         <p>翻译结果含日文时点击"语音输出"按钮，朗读日文内容。</p>
                     </div>
                 </div>
-                <div class="usage-item">
-                    <span class="usage-icon">📖</span>
-                    <div>
-                        <strong>语法检查</strong>
-                        <p>翻译日文后出现"语法检查"按钮，检查日文原文语法问题。</p>
-                    </div>
-                </div>
-
             </div>
         </details>
 
@@ -52,7 +44,6 @@
         </div>
 
         <button id="translate-btn">翻译</button>
-        <button id="grammar-btn" style="display:none">语法检查</button>
 
         <div id="mic-error" class="mic-error" style="display:none">
             <span id="mic-error-text"></span>
@@ -63,8 +54,6 @@
             <div id="result" class="result-area"></div>
             <button id="tts-btn">🔊 语音</button>
         </div>
-        <div id="grammar-result" class="grammar-result" style="display:none"></div>
-
         {% if db_available %}
         <button id="save-vocab-btn" class="save-btn" style="display:none">保存</button>
         <a href="/vocab" id="history-btn" class="history-btn">查看</a>
@@ -75,8 +64,6 @@
     <script>
         let lastTranslationData = null;
         let lastInputText = null;
-        const grammarBtn = document.getElementById('grammar-btn');
-        const grammarResult = document.getElementById('grammar-result');
 
         // ── Voice input: WAV recording + server-side ASR ──
         const micBtn = document.getElementById('mic-btn');
@@ -115,9 +102,6 @@
                 feedback.className = 'save-feedback';
                 feedback.textContent = '';
             }
-            grammarBtn.style.display = 'none';
-            grammarResult.style.display = 'none';
-            grammarResult.innerHTML = '';
             lastTranslationData = null;
 
             if (!text.trim()) {
@@ -162,13 +146,6 @@
                         saveBtn.disabled = false;
                     }
                     lastInputText = text.trim();
-                    if (data.source_lang === 'ja') {
-                        grammarBtn.style.display = 'inline-block';
-                    } else {
-                        grammarBtn.style.display = 'none';
-                    }
-                    grammarResult.style.display = 'none';
-                    grammarResult.innerHTML = '';
                     // TTS button: show when Japanese is involved
                     const ttsBtn = document.getElementById('tts-btn');
                     if (data.source_lang === 'ja' || data.target_lang === 'ja') {
@@ -222,58 +199,6 @@
                 feedback.textContent = '网络请求失败';
                 saveBtn.disabled = false;
                 saveBtn.textContent = '保存';
-            }
-        }
-
-        async function checkGrammar() {
-            const btn = document.getElementById('grammar-btn');
-            const resultDiv = document.getElementById('grammar-result');
-
-            if (!lastInputText) return;
-
-            btn.disabled = true;
-            btn.textContent = '检查中...';
-            resultDiv.style.display = 'block';
-            resultDiv.innerHTML = '<p class="grammar-title">⏳ 正在分析语法...</p>';
-
-            try {
-                const response = await fetch('/grammar-check', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({text: lastInputText})
-                });
-
-                const data = await response.json();
-
-                if (!data.success) {
-                    resultDiv.innerHTML = `<p class="grammar-error">⚠ ${data.error}</p>`;
-                    return;
-                }
-
-                if (data.issues.length === 0) {
-                    resultDiv.innerHTML = '<p class="grammar-clean">✓ 未发现明显语法问题</p>';
-                    return;
-                }
-
-                let html = '<p class="grammar-title">⚠ 发现以下语法问题：</p>';
-                html += '<div class="grammar-issues">';
-                for (const issue of data.issues) {
-                    html += '<div class="grammar-issue">';
-                    html += `<p class="issue-type">${escapeHtml(issue.type)}</p>`;
-                    html += `<p class="issue-msg">${escapeHtml(issue.message)}</p>`;
-                    if (issue.suggestion) {
-                        html += `<p class="issue-suggestion">→ 建议：${escapeHtml(issue.suggestion)}</p>`;
-                    }
-                    html += '</div>';
-                }
-                html += '</div>';
-                resultDiv.innerHTML = html;
-
-            } catch (err) {
-                resultDiv.innerHTML = `<p class="grammar-error">⚠ 网络请求失败：${err.message}</p>`;
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '语法检查';
             }
         }
 
@@ -388,9 +313,6 @@
                         if (data.success) {
                             document.getElementById('input-text').value = data.text;
                             lastInputText = data.text;
-                            grammarResult.style.display = 'none';
-                            grammarResult.innerHTML = '';
-                            grammarBtn.style.display = 'none';
                         } else {
                             showMicError(data.error || '语音识别失败，请重试');
                         }
@@ -596,7 +518,6 @@
         document.getElementById('translate-btn').addEventListener('click', translate);
         var saveBtnEl = document.getElementById('save-vocab-btn');
         if (saveBtnEl) saveBtnEl.addEventListener('click', saveVocab);
-        document.getElementById('grammar-btn').addEventListener('click', checkGrammar);
         document.getElementById('tts-btn').addEventListener('click', function() {
             speakJapanese(this.dataset.jaText);
         });

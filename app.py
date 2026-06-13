@@ -9,7 +9,7 @@ load_dotenv()      # 加载 .env 配置（必须在模块导入前）
 
 from translator import translate, detect_language, TranslationError
 from furigana import get_furigana_segments, to_ruby_html
-from grammar import check_grammar, GrammarCheckError
+from grammar import check_grammar, correct_text, GrammarCheckError
 DB_AVAILABLE = False
 try:
     from db import init_db, save_vocab, list_vocab
@@ -72,8 +72,18 @@ def translate_text():
             })
 
         if source_lang == "ja":
-            translated = translate(text, "ja", "zh-CN")
-            segments = get_furigana_segments(text)
+            # Grammar correction for Japanese input (graceful degradation on failure)
+            corrected = text
+            grammar_issues = []
+            try:
+                result = correct_text(text)
+                corrected = result.get("corrected", text)
+                grammar_issues = result.get("issues", [])
+            except GrammarCheckError:
+                pass  # Fall back to original text
+
+            translated = translate(corrected, "ja", "zh-CN")
+            segments = get_furigana_segments(corrected)
             furigana_html = to_ruby_html(segments)
             return jsonify({
                 "success": True,
@@ -81,6 +91,7 @@ def translate_text():
                 "furigana_html": furigana_html,
                 "source_lang": "ja",
                 "target_lang": "zh",
+                "grammar_issues": grammar_issues,
             })
 
         return jsonify({"success": False, "error": "不支持的语言"}), 400
