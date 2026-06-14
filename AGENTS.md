@@ -25,6 +25,7 @@ python app.py                    # http://localhost:5000  (debug=True)
 | `app.py` | Flask 入口、路由、CORS、模板渲染 | `app` |
 | `translator.py` | 翻译 + Unicode 区块语言检测 | `translate`, `detect_language`, `TranslationError` |
 | `furigana.py` | fugashi 分词 + katakana→hiragana + ruby HTML | `get_furigana_segments`, `to_ruby_html` |
+| `asr_tencent.py` | 腾讯云 ASR 封装（日文语音识别） | `recognize` |
 | `db.py` | PostgreSQL 连接、表初始化、生词 CRUD | `init_db`, `save_vocab`, `list_vocab` |
 | `templates/*.html` | Jinja2 模板（`index.html` / `vocab.html`） | — |
 | `static/style.css` | 全局样式 | — |
@@ -46,6 +47,7 @@ python app.py                    # http://localhost:5000  (debug=True)
 ## Stack 注意事项（踩坑点）
 
 - **翻译引擎**：`translator.py` 使用 `translators` 库的 `alibaba` 引擎（**不是** `deep-translator` 也不是 `googletrans` —— `.omo/plans/cn-jp-translator.md` 中的早期方案已替换，按代码实际为准）。换引擎会改变网络可达性。
+- **日文语音识别**：使用腾讯云 ASR（`asr_tencent.py`），`SentenceRecognition` API，引擎类型 `16k_ja`。凭据从 `TENCENTCLOUD_SECRET_ID` / `TENCENTCLOUD_SECRET_KEY` 环境变量读取。
 - **fugashi + unidic-lite**：词典约 250MB，模块级单例 `_tagger` 复用 —— 不要在请求里重新创建 `Tagger()`。
 - **不要部署在 Alpine / musl libc**：fugashi 在 musl 上损坏。
 - **不要给中文加拼音注音**：仅日文假名（HTML `<ruby>` 标签）。
@@ -104,5 +106,6 @@ miniprogram/
 .env → db.py:get_connection()
 translators.alibaba → translator.translate()
 fugashi → furigana.get_furigana_segments() → to_ruby_html()
+TENCENTCLOUD_SECRET_* → asr_tencent.recognize()  (Japanese ASR only)
 app.py:translate_text() 串联三者
 ```

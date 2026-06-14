@@ -4,7 +4,6 @@ import asyncio
 import edge_tts
 from dotenv import load_dotenv
 from aip import AipSpeech
-from vosk_asr import recognize as vosk_recognize
 from asr_tencent import recognize as tencent_recognize
 
 load_dotenv()      # 加载 .env 配置（必须在模块导入前）
