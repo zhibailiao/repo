@@ -1,9 +1,11 @@
+import os
 from flask import Flask, render_template, request, jsonify, Response
 import asyncio
 import edge_tts
 from dotenv import load_dotenv
 from aip import AipSpeech
 from vosk_asr import recognize as vosk_recognize
+from asr_tencent import recognize as tencent_recognize
 
 load_dotenv()      # 加载 .env 配置（必须在模块导入前）
 
@@ -21,10 +23,11 @@ except Exception:
 app = Flask(__name__)
 
 # ── Baidu ASR client ──
-BAIDU_APP_ID = "7844520"
-BAIDU_API_KEY = "UknEcfuJwKOjXwSgypGt9kK0"
-BAIDU_SECRET_KEY = "Jd16jouI2v7dtqCFIlthsBfBnkpqC6s6"
-baidu_asr = AipSpeech(BAIDU_APP_ID, BAIDU_API_KEY, BAIDU_SECRET_KEY)
+_baidu_app_id = os.getenv("BAIDU_APP_ID")
+_baidu_api_key = os.getenv("BAIDU_API_KEY")
+_baidu_secret_key = os.getenv("BAIDU_SECRET_KEY")
+baidu_available = all([_baidu_app_id, _baidu_api_key, _baidu_secret_key])
+baidu_asr = AipSpeech(_baidu_app_id, _baidu_api_key, _baidu_secret_key) if baidu_available else None
 
 if not DB_AVAILABLE:
     def save_vocab(*args, **kwargs):
@@ -188,11 +191,12 @@ def speech_to_text():
         if len(wav_data) < 100:
             return jsonify({"success": False, "error": "录音为空，请重试"}), 400
         if lang == "ja-JP":
-            # Use Vosk offline ASR for Japanese (Baidu doesn't support Japanese)
-            vosk_result = vosk_recognize(wav_data, lang)
-            return jsonify(vosk_result)
+            result = tencent_recognize(wav_data, lang)
+            return jsonify(result)
         else:
             # Use Baidu ASR for Chinese
+            if not baidu_available:
+                return jsonify({"success": False, "error": "中文语音识别未配置（缺少百度 API 凭据）"}), 503
             dev_pid = 1537
             result = baidu_asr.asr(wav_data, "wav", 16000, {"dev_pid": dev_pid})
             
